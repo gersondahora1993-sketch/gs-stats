@@ -1,0 +1,26 @@
+[Unit]
+Description=GS Stats — Análises Esportivas (Next.js)
+After=network.target
+
+[Service]
+Type=simple
+User=gsstats
+Group=gsstats
+WorkingDirectory=/opt/gs-stats
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=DATABASE_URL=file:/opt/gs-stats/prisma/prod.db
+ExecStart=/usr/bin/npx next start -p 3000
+Restart=always
+RestartSec=5
+LimitNOFILE=65535
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/gs-stats/prisma
+
+[Install]
+WantedBy=multi-user.target

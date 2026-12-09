@@ -1,0 +1,10 @@
+﻿import { getFootballCards, getNbaPropBoard, getNbaTeamCards, getBestBets, getLiveSnapshot, getFixtures } from "../src/lib/engine";
+const t = (label: string, fn: () => unknown) => { const s = performance.now(); const r = fn(); console.log(label, Math.round(performance.now() - s) + "ms", Array.isArray(r) ? r.length : ""); };
+t("fixtures", () => getFixtures());
+t("footballCards(9)", () => getFootballCards(9));
+t("footballCards(80)", () => getFootballCards(80));
+t("nbaPropBoard(24)", () => getNbaPropBoard(24));
+t("nbaTeamCards(30)", () => getNbaTeamCards(30));
+t("bestFootball", () => getBestBets("football", 5));
+t("bestNba", () => getBestBets("basketball", 5));
+t("liveSnapshot", () => getLiveSnapshot());

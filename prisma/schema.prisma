@@ -1,0 +1,212 @@
+// GS Stats — schema de dados (SQLite, pronto para PostgreSQL trocando o provider)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// Competições de futebol (A→Z) e a NBA.
+model League {
+  id             String    @id
+  name           String
+  shortName      String
+  country        String
+  countryCode    String
+  confederation  String
+  tier           Int       @default(1)
+  type           String    @default("league") // league | cup
+  sport          String    @default("football")
+  phase          String
+  priority       Int       @default(50)
+  badgeJson      String?
+  createdAt      DateTime  @default(now())
+  teams          Team[]
+  fixtures       Fixture[]
+  propLines      PropLine[]
+
+  @@index([country])
+  @@index([sport, priority])
+}
+
+/// Clubes de futebol.
+model Team {
+  id         String    @id
+  leagueId   String
+  name       String
+  shortName  String
+  abbr       String
+  city       String
+  country    String
+  stadium    String
+  crestJson  String?
+  strength   Int
+  attack     Int
+  defense    Int
+  league     League    @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  samples    StatSample[]
+
+  @@index([leagueId])
+}
+
+/// Partidas (futebol e NBA).
+model Fixture {
+  id         String   @id
+  sport      String
+  leagueId   String
+  homeId     String
+  awayId     String
+  kickoff    DateTime
+  venue      String
+  status     String   @default("scheduled") // scheduled | live | finished
+  minute     Int?
+  scoreHome  Int?
+  scoreAway  Int?
+  league     League   @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+
+  @@index([leagueId])
+  @@index([kickoff])
+  @@index([status])
+}
+
+/// Série temporal de estatísticas por time (cache histórico de Temporada/H2H/L5–L20).
+model StatSample {
+  id           Int      @id @default(autoincrement())
+  teamId       String
+  opponentId   String
+  metric       String
+  value        Float
+  home         Boolean  @default(true)
+  matchDate    DateTime
+  fixtureId    String?
+  result       String?
+  createdAt    DateTime @default(now())
+  team         Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, opponentId, metric, matchDate])
+  @@index([teamId, metric, matchDate])
+}
+
+/// Franquias da NBA.
+model NbaTeam {
+  id         String     @id
+  name       String
+  city       String
+  shortName  String
+  abbr       String     @unique
+  conference String
+  division   String
+  arena      String
+  crestJson  String?
+  strength   Int
+  pace       Float
+  offense    Float
+  defense    Float
+  players    NbaPlayer[]
+  logs       NbaGameLog[]
+
+  @@index([conference])
+}
+
+/// Atletas da NBA.
+model NbaPlayer {
+  id        String    @id
+  teamId    String
+  name      String
+  firstName String
+  lastName  String
+  position  String
+  number    String
+  height    String
+  age       Int
+  usage     Float
+  crestJson String?
+  team      NbaTeam  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  logs      NbaGameLog[]
+
+  @@index([teamId])
+}
+
+/// Game log do atleta — base para PTS/REB/AST/3PM/3PA/2PM/combos/TO.
+model NbaGameLog {
+  id           Int      @id @default(autoincrement())
+  playerId     String
+  opponentId   String
+  matchDate    DateTime
+  home         Boolean  @default(true)
+  min          Int
+  pts          Int
+  reb          Int
+  ast          Int
+  tpm          Int
+  tpa          Int
+  tpm2         Int
+  tov          Int
+  player       NbaPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  opponent     NbaTeam   @relation(fields: [opponentId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, opponentId, matchDate])
+  @@index([playerId, matchDate])
+}
+
+/// Linha de mercado gerada/atualizada pelo motor analítico.
+model PropLine {
+  id          Int      @id @default(autoincrement())
+  cardId      String   @unique
+  sport       String
+  scope       String // team | player
+  entityId    String
+  entityName  String
+  opponentId  String?
+  leagueId    String
+  metric      String
+  label       String
+  line        Float
+  side        String // over | under
+  projection  Float
+  chance      Int
+  score       Int
+  hitRate     Int
+  hits        Int
+  total       Int
+  matchup     String
+  matchupIndex Int
+  liveCurrent Float?
+  payloadJson String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+  leagueRel   League?  @relation(fields: [leagueId], references: [id])
+
+  @@index([sport, score])
+  @@index([entityId, metric])
+}
+
+/// Snapshot do ranking "Melhores entradas do dia".
+model BestBetSnapshot {
+  id         Int      @id @default(autoincrement())
+  sport      String
+  rank       Int
+  cardId     String
+  edge       Float
+  confidence Int
+  reasonsJson String
+  score      Int
+  line       Float
+  projection Float
+  generatedAt DateTime @default(now())
+
+  @@index([sport, generatedAt])
+}
+
+/// Cache genérico de payloads (ex.: snapshots ao vivo para auditoria).
+model MetricSnapshot {
+  id        Int      @id @default(autoincrement())
+  kind      String
+  key       String
+  payload   String
+  createdAt DateTime @default(now())
+
+  @@index([kind, key, createdAt])
+}

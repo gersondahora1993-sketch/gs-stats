@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+@theme {
+  --color-void: #09090b;
+  --color-shell: #0d1117;
+  --color-card: #12151a;
+  --color-elevated: #171b22;
+  --color-line: #232a34;
+  --color-line-soft: #1a1f27;
+
+  --color-brand: #dc2626;
+  --color-brand-bright: #ef4444;
+  --color-brand-deep: #7f1d1d;
+
+  --color-over: #00e676;
+  --color-over-deep: #10b981;
+  --color-under: #ef4444;
+  --color-gold: #f59e0b;
+
+  --color-metal: #e7ebf0;
+  --color-muted: #8b949e;
+  --color-faint: #5c6673;
+
+  --font-display: "Barlow Condensed", "Saira Condensed", "Arial Narrow", "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+
+  --radius-card: 1.25rem;
+
+  --animate-rise: rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-fade: fade 0.5s ease both;
+  --animate-pulse-live: pulseLive 1.8s ease-in-out infinite;
+}
+
+@keyframes rise {
+  from {
+    transform: scaleY(0.02);
+    opacity: 0.2;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pulseLive {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(0, 230, 118, 0.45);
+  }
+  50% {
+    opacity: 0.65;
+    box-shadow: 0 0 0 5px rgba(0, 230, 118, 0);
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--color-line-soft);
+  }
+
+  html {
+    color-scheme: dark;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-void);
+    color: var(--color-metal);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+    background-image:
+      radial-gradient(900px 480px at 82% -12%, rgba(220, 38, 38, 0.14), transparent 65%),
+      radial-gradient(700px 420px at 4% 4%, rgba(16, 185, 129, 0.05), transparent 60%),
+      linear-gradient(rgba(255, 255, 255, 0.014) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.014) 1px, transparent 1px);
+    background-size: auto, auto, 46px 46px, 46px 46px;
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: rgba(220, 38, 38, 0.35);
+    color: #fff;
+  }
+
+  /* Grid/flex children podem encolher abaixo do min-content (evita overflow de gráficos). */
+  .grid > * {
+    min-width: 0;
+  }
+
+  ::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #0b0e12;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #262d38;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #38414f;
+  }
+}
+
+@utility metal-text {
+  background: linear-gradient(180deg, #ffffff 2%, #dbe2ea 38%, #9aa5b4 58%, #f2f5f8 78%, #b9c2cf 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+@utility red-text {
+  background: linear-gradient(180deg, #ff6b6b 0%, #ef4444 34%, #b91c1c 62%, #ef4444 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+@utility panel {
+  background: linear-gradient(180deg, rgba(23, 27, 34, 0.92), rgba(18, 21, 26, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  border-radius: var(--radius-card);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.04) inset,
+    0 28px 60px -32px rgba(0, 0, 0, 0.9);
+}
+
+@utility hairline {
+  background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.11), transparent);
+  height: 1px;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

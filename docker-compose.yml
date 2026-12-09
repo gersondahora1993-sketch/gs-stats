@@ -1,0 +1,29 @@
+services:
+  web:
+    build: .
+    container_name: gs-stats
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: file:/data/gs-stats.db
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      API_FOOTBALL_KEY: ${API_FOOTBALL_KEY:-}
+      SPORTMONKS_API_KEY: ${SPORTMONKS_API_KEY:-}
+      BALLDONTLIE_API_KEY: ${BALLDONTLIE_API_KEY:-}
+    volumes:
+      - gs-stats-data:/data
+    # Primeiro boot: cria schema + popula o banco; depois inicia o Next.
+    command: >
+      sh -c "npx prisma db push --skip-generate &&
+             (npx tsx prisma/seed.ts || true) &&
+             npx next start -p 3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  gs-stats-data:

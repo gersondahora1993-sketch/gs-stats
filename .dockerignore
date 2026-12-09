@@ -1,0 +1,12 @@
+node_modules
+.next
+.git
+.gitignore
+shots
+scripts
+*.log
+.env
+.env.local
+prisma/dev.db
+prisma/dev.db-journal
+README.md
