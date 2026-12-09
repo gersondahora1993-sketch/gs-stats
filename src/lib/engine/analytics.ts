@@ -27,7 +27,9 @@ export function hitStats(samples: StatSample[], line: number, side: Side) {
 const WINDOW_DEFS: { key: WindowStat["key"]; label: string; size: number | null }[] = [
   { key: "temp", label: "Temp.", size: null },
   { key: "h2h", label: "H2H", size: null },
+  { key: "l3", label: "L3", size: 3 },
   { key: "l5", label: "L5", size: 5 },
+  { key: "l8", label: "L8", size: 8 },
   { key: "l10", label: "L10", size: 10 },
   { key: "l15", label: "L15", size: 15 },
   { key: "l20", label: "L20", size: 20 },

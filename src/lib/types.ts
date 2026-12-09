@@ -228,7 +228,7 @@ export interface StatSample {
   result?: string;
 }
 
-export type WindowKey = "temp" | "h2h" | "l5" | "l10" | "l15" | "l20";
+export type WindowKey = "temp" | "h2h" | "l3" | "l5" | "l8" | "l10" | "l15" | "l20";
 
 export interface WindowStat {
   key: WindowKey;

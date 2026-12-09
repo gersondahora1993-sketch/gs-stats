@@ -104,11 +104,38 @@ export interface FootballCardOptions {
   games?: RealGame[];
 }
 
+/** Times vindos de uma súmula/scoreboard ESPN que ainda não existem no
+ * catálogo local (ex.: clubes menores da Champions). Mantém o jogo visível e
+ * permite usar a estatística real primed; não inventa o valor da métrica. */
+function footballTeamForFixture(fixture: Fixture, teamId: string): FootballTeam | undefined {
+  const local = TEAM_MAP.get(teamId);
+  if (local) return local;
+  const isHome = fixture.homeId === teamId;
+  const name = isHome ? fixture.homeName : fixture.awayName;
+  const abbr = isHome ? fixture.homeAbbr : fixture.awayAbbr;
+  const logo = isHome ? fixture.homeLogo : fixture.awayLogo;
+  if (!name) return undefined;
+  return {
+    id: teamId,
+    leagueId: fixture.leagueId,
+    name,
+    shortName: name,
+    abbr: abbr ?? name.slice(0, 3).toUpperCase(),
+    city: "",
+    country: "",
+    stadium: fixture.venue,
+    crest: { ...buildCrest(abbr ?? name.slice(0, 3), "#1F2937", "#6B7280", teamId), logoUrl: logo },
+    strength: 70,
+    attack: 70,
+    defense: 70,
+  };
+}
+
 export function buildFootballCard(options: FootballCardOptions): AnalysisCard {
   const now = options.now ?? new Date();
   const fixture = options.fixture;
-  const team = TEAM_MAP.get(options.side === "away" ? fixture.awayId : fixture.homeId);
-  const opponent = TEAM_MAP.get(options.side === "away" ? fixture.homeId : fixture.awayId);
+  const team = footballTeamForFixture(fixture, options.side === "away" ? fixture.awayId : fixture.homeId);
+  const opponent = footballTeamForFixture(fixture, options.side === "away" ? fixture.homeId : fixture.awayId);
   if (!team || !opponent) throw new Error(`Times inválidos no fixture ${fixture.id}`);
   const league = LEAGUE_MAP.get(fixture.leagueId);
   if (!league) throw new Error(`Liga inválida ${fixture.leagueId}`);
@@ -521,7 +548,7 @@ export function getFootballCards(limit = 12, options: BoardOptions = {}): Analys
   const source = options.fixtures ?? getFixtures({ sport: "football", now });
   const fixtures = source.filter(
     (f) => options.leagueId ? f.leagueId === options.leagueId : HIGHLIGHT_LEAGUES.has(f.leagueId) || f.id.includes("live"),
-  ).filter((f) => TEAM_MAP.has(f.homeId) && TEAM_MAP.has(f.awayId));
+  );
   const cards: AnalysisCard[] = [];
   for (const fixture of fixtures) {
     for (const metricKey of HEADLINE_FOOTBALL_METRICS) {
@@ -842,7 +869,6 @@ export function getFixtureCards(fixtureId: string, options: CardResolveOptions =
   if (fixture.sport === "football") {
     const metrics: FootballMetricKey[] = ["totalShots", "shotsOnTarget", "corners", "yellowCards", "tackles", "foulsCommitted"];
     const build = (side: "home" | "away") => {
-      if (fixture.homeId.startsWith("ext-") || fixture.awayId.startsWith("ext-")) return [];
       try {
         return metrics.map((m) =>
           buildFootballCard({
@@ -1021,8 +1047,7 @@ export function getLiveSnapshot(now = new Date()) {
 
 export function getLeagueHighlights(leagueId: string, limit = 6, options: BoardOptions = {}): AnalysisCard[] {
   const fixtures = (options.fixtures ?? getFixtures({ leagueId }))
-    .filter((f) => f.leagueId === leagueId)
-    .filter((f) => TEAM_MAP.has(f.homeId) && TEAM_MAP.has(f.awayId));
+    .filter((f) => f.leagueId === leagueId);
   const cards: AnalysisCard[] = [];
   for (const fixture of fixtures) {
     for (const metric of HEADLINE_FOOTBALL_METRICS.slice(0, 3)) {

@@ -25,7 +25,7 @@ import { cardHref, entityHref, teamHref } from "@/lib/links";
 import { formatFullDateTime, formatKickoff } from "@/lib/format";
 import { formatLine } from "@/lib/metrics";
 
-const WINDOW_SIZE: Record<string, number | null> = { temp: null, h2h: null, l5: 5, l10: 10, l15: 15, l20: 20 };
+const WINDOW_SIZE: Record<string, number | null> = { temp: null, h2h: null, l3: 3, l5: 5, l8: 8, l10: 10, l15: 15, l20: 20 };
 
 const MATCHUP_STYLE: Record<string, string> = {
   A: "border-over/55 text-over",
@@ -369,7 +369,7 @@ export function StatsBarCard({ card, defaultWindow = "l10", linkToAnalysis = tru
         )}
 
         {/* ————— Tabs de janelas ————— */}
-        <div className="grid grid-cols-6 border-t border-white/[0.06] bg-[#0A0C0F]">
+        <div className="grid grid-cols-4 border-t border-white/[0.06] bg-[#0A0C0F] sm:grid-cols-8">
           {windows.map((window) => {
             const active = window.key === activeWindow;
             return (

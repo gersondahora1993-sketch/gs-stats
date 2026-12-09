@@ -36,8 +36,14 @@ async function main() {
   const histories = await realHistories(teamIds);
   let games = 0;
   for (const list of histories.values()) games += list.length;
+  if (histories.size === 0 || games === 0) {
+    throw new Error("Nenhum histórico real foi carregado; warmup abortado para não mascarar falha da fonte ESPN.");
+  }
   console.log(`[warm] históricos ok (${games} jogos). Baixando súmulas...`);
   const primed = await primeHistories(histories);
+  if (primed === 0) {
+    throw new Error("Nenhuma súmula real foi carregada; warmup abortado para não deixar métricas projetadas como se fossem oficiais.");
+  }
   const secs = Math.round((Date.now() - started) / 1000);
   console.log(`[warm] concluído: ${primed} súmulas em cache em ${secs}s.`);
 }
