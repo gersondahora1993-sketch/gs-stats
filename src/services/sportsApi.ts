@@ -430,6 +430,8 @@ function espnLocalLeagues(sport?: Sport, leagueId?: string): { localId: string; 
 }
 
 /** Fixtures reais (ESPN) + mock só nas ligas sem cobertura ESPN. Atualiza sozinho via TTL. */
+const boardLimit = createLimiter(6);
+
 async function realFixtures(params: { sport?: Sport; date?: string; leagueId?: string; now?: Date }): Promise<{ fixtures: Fixture[]; real: boolean }> {
   const now = params.now ?? new Date();
   const dateKey = params.date ?? spDateKey(now);
@@ -438,22 +440,24 @@ async function realFixtures(params: { sport?: Sport; date?: string; leagueId?: s
   const real: Fixture[] = [];
 
   await Promise.all(
-    entries.map(async ({ localId, sport, slug }) => {
-      try {
-        const games = await espnScoreboard(sport, slug, dateKey);
-        // Liga coberta pela ESPN com resposta válida: vale o dado real,
-        // MESMO quando vazio (dia sem jogos = grade em branco, honesto).
-        // O mock só entra se a ESPN falhar (catch abaixo).
-        covered.add(localId);
-        for (const game of games) {
-          const fixture = toFixture(game, localId, sport);
-          real.push(fixture);
-          fixtureStore.set(fixture.id, fixture);
+    entries.map(({ localId, sport, slug }) =>
+      boardLimit(async () => {
+        try {
+          const games = await espnScoreboard(sport, slug, dateKey);
+          // Liga coberta pela ESPN com resposta válida: vale o dado real,
+          // MESMO quando vazio (dia sem jogos = grade em branco, honesto).
+          // O mock só entra se a ESPN falhar (catch abaixo).
+          covered.add(localId);
+          for (const game of games) {
+            const fixture = toFixture(game, localId, sport);
+            real.push(fixture);
+            fixtureStore.set(fixture.id, fixture);
+          }
+        } catch (error) {
+          warnOnce(`sb:${slug}:${dateKey}`, `[sportsApi] ESPN falhou (${slug}/${dateKey}), mock assume`, error);
         }
-      } catch (error) {
-        console.error(`[sportsApi] ESPN falhou (${slug}/${dateKey}), mock assume:`, error);
-      }
-    }),
+      }),
+    ),
   );
 
   // Mock somente onde a ESPN não cobriu (ou falhou).
@@ -502,21 +506,24 @@ export async function realTeamHistory(localTeamId: string, count = 20): Promise<
       }
     }
     const all: EspnGame[] = [];
+    const schedLimit = createLimiter(3);
     await Promise.all(
-      [...slugs].map(async (slug) => {
-        try {
-          all.push(...(await espnTeamSchedule(ref.sport, slug, espnId)));
-        } catch (error) {
-          console.error(`[sportsApi] schedule ESPN falhou (${slug}/${espnId}):`, error);
-        }
-      }),
+      [...slugs].map((slug) =>
+        schedLimit(async () => {
+          try {
+            all.push(...(await espnTeamSchedule(ref.sport, slug, espnId)));
+          } catch (error) {
+            warnOnce(`sched:${slug}`, `[sportsApi] schedule ESPN falhou (${slug}/${espnId})`, error);
+          }
+        }),
+      ),
     );
     // Dedupe por evento (o mesmo jogo não se repete entre calendários).
     const seen = new Set<string>();
     const merged = all.filter((game) => (seen.has(game.eventId) ? false : (seen.add(game.eventId), true)));
     return toRealGames(merged, espnId, count).filter((game) => game.scoreFor !== undefined);
   } catch (error) {
-    console.error(`[sportsApi] histórico real falhou (${localTeamId}):`, error);
+    warnOnce(`hist:${localTeamId}`, `[sportsApi] histórico real falhou (${localTeamId})`, error);
     return null;
   }
 }
@@ -540,6 +547,8 @@ function toRealGames(games: EspnGame[], espnTeamId: string, count: number): Real
       home: isHome,
       scoreFor,
       scoreAgainst,
+      espnEventId: game.eventId,
+      espnSlug: game.leagueSlug,
     };
   });
 }
@@ -729,17 +738,22 @@ async function withFallback<T>(sport: Sport, run: (provider: SportsProvider) => 
   }
 }
 
-/** Prefetch de históricos reais para um conjunto de times (paralelo, com cache). */
+/** Prefetch de históricos reais para um conjunto de times (paralelo limitado, com cache). */
 export async function realHistories(teamIds: Iterable<string>, count = 20): Promise<Map<string, RealGame[]>> {
   const map = new Map<string, RealGame[]>();
+  const limit = createLimiter(4);
   await Promise.all(
-    [...new Set(teamIds)].map(async (teamId) => {
-      const history = await realTeamHistory(teamId, count);
-      if (history && history.length > 0) map.set(teamId, history);
-    }),
+    [...new Set(teamIds)].map((teamId) =>
+      limit(async () => {
+        const history = await realTeamHistory(teamId, count);
+        if (history && history.length > 0) map.set(teamId, history);
+      }),
+    ),
   );
   return map;
 }
+
+import { createLimiter, primeHistories, sleep, warnOnce } from "./game-stats";
 
 /** Reconstrói os cards exibidos com histórico real (jogos, placares e datas verdadeiros). */
 export async function upgradeCards(cards: AnalysisCard[]): Promise<AnalysisCard[]> {
@@ -752,6 +766,9 @@ export async function upgradeCards(cards: AnalysisCard[]): Promise<AnalysisCard[
   const histories = await realHistories(teams);
   const wantBdl = Boolean(process.env.BALLDONTLIE_API_KEY) && cards.some((card) => card.sport === "basketball" && card.scope === "player");
   if (!histories.size && !wantBdl) return cards;
+  // Preenche o cache de stats reais (súmulas) antes de reconstruir —
+  // os builders trocam os valores modelados pelos oficiais.
+  await primeHistories(histories).catch((error) => console.error("[sportsApi] prime falhou:", error));
 
   return Promise.all(
     cards.map(async (card) => {
@@ -1063,7 +1080,7 @@ export const sportsApi = {
     return realLive();
   },
 
-  /** Melhores entradas do dia com histórico real (ESPN). */
+  /** Melhores entradas do dia com histórico + súmulas reais (ESPN). */
   async bestBets(sport: Sport, limit = 5): Promise<BestBet[]> {
     const pool = sport === "football" ? getFootballCards(80) : getNbaPlayerCards(60);
     const teamIds = new Set<string>();
@@ -1075,6 +1092,7 @@ export const sportsApi = {
       }
     }
     const histories = await realHistories(teamIds).catch(() => new Map());
+    await primeHistories(histories).catch((error) => console.error("[sportsApi] prime bestBets falhou:", error));
     return getBestBets(sport, limit, { histories });
   },
 
@@ -1095,6 +1113,7 @@ export const sportsApi = {
       if (roster) teams.add(roster.teamId);
     }
     const histories = await realHistories(teams);
+    await primeHistories(histories).catch(() => undefined);
     return getRelatedCards(card, limit, { histories });
   },
 

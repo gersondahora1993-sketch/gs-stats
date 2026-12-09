@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronRight, Flag, Ruler, ShieldCheck, UserRound } from "lu
 import { getPlayerProfile } from "@/lib/engine/players";
 import { getRosterPlayer } from "@/lib/data/players";
 import { sportsApi } from "@/services/sportsApi";
+import { primeHistories } from "@/services/game-stats";
 import { playerCrest } from "@/lib/engine/player-samples";
 import { getSquad } from "@/lib/data/players";
 import { StatsBarCard } from "@/components/stats/StatsBarCard";
@@ -32,6 +33,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
     sportsApi.fixtures({}).catch(() => undefined),
     roster ? sportsApi.realTeamHistory(roster.teamId).catch(() => null) : Promise.resolve(null),
   ]);
+  // Súmulas reais dos últimos jogos do time.
+  if (roster && games?.length) await primeHistories(new Map([[roster.teamId, games]])).catch(() => undefined);
   const profile = getPlayerProfile(pid, 6, { fixtures: teamFixtures, games: games ?? undefined });
   if (!profile) notFound();
 

@@ -10,6 +10,7 @@ import { Crest } from "@/components/ui/Crest";
 import { FixtureRow } from "@/components/fixtures/FixtureRow";
 import { playerHref } from "@/lib/links";
 import { sportsApi } from "@/services/sportsApi";
+import { primeHistories } from "@/services/game-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,8 @@ export default async function TeamPage({ params }: { params: Promise<{ id: strin
     sportsApi.fixtures({}).catch(() => undefined),
     sportsApi.realTeamHistory(localId).catch(() => null),
   ]);
+  // Súmulas reais dos últimos jogos (chutes, alvo, escanteios, cartões, defesas...).
+  if (games?.length) await primeHistories(new Map([[localId, games]])).catch(() => undefined);
   const profile = getTeamProfile(localId, { fixtures: teamFixtures, games: games ?? undefined });
   if (!profile) notFound();
 

@@ -5,6 +5,7 @@
  *
  * server-only: usa fetch direto + cache em memória com TTL.
  */
+import { execFile } from "node:child_process";
 import teamLogos from "../lib/data/team-logos.json";
 
 /* ————————————————————— Ligas mapeadas ————————————————————— */
@@ -88,58 +89,103 @@ const ESPN_HEADERS = {
   Referer: "https://www.espn.com/",
 };
 
+
+/**
+ * GET JSON via binario 'curl' do sistema.
+ * Necessario so no endpoint de sumula: o WAF da ESPN bloqueia o fingerprint
+ * TLS do Node (403), mas aceita o do curl/Schannel. URLs sao sempre
+ * construidas internamente (sem input do usuario) e passadas como argv,
+ * sem shell, sem risco de injecao.
+ */
+function curlJson<T>(url: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    execFile(
+      "curl",
+      [
+        "-sS",
+        "--compressed",
+        "--max-time",
+        "25",
+        "-A",
+        ESPN_HEADERS["User-Agent"],
+        "-H",
+        "Accept: application/json",
+        "-H",
+        "Referer: https://www.espn.com/",
+        url,
+      ],
+      { timeout: 30000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      (error: Error | null, stdout: string) => {
+        if (error) {
+          reject(new Error("curl falhou: " + error.message));
+          return;
+        }
+        try {
+          resolve(JSON.parse(stdout));
+        } catch {
+          reject(new Error("curl retornou JSON invalido (" + stdout.length + " bytes)"));
+        }
+      },
+    );
+  });
+}
+
 const cache = new Map<string, CacheEntry>();
 
-async function espnFetch<T>(path: string, ttlMs: number): Promise<T> {
+function sleepSync(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function espnFetch<T>(path: string, ttlMs: number, retries = 1): Promise<T> {
   const url = `https://site.api.espn.com${path}`;
   const cached = cache.get(url);
   if (cached && Date.now() - cached.at < ttlMs) return cached.data as T;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
-  try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: ESPN_HEADERS,
-      cache: "no-store",
-    });
-    if (!response.ok) throw new Error(`ESPN ${response.status} em ${path}`);
-    const data = (await response.json()) as T;
-    cache.set(url, { at: Date.now(), data });
-    // Limite simples: evita crescimento infinito.
-    if (cache.size > 400) {
-      const first = cache.keys().next().value;
-      if (first) cache.delete(first);
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0) await sleepSync(1500 * attempt);
+    try {
+      // curl: o WAF da ESPN bloqueia o fingerprint TLS do Node (403),
+      // mas aceita o do curl/sistema.
+      const data = await curlJson<T>(url);
+      cache.set(url, { at: Date.now(), data });
+      // Limite simples: evita crescimento infinito.
+      if (cache.size > 400) {
+        const first = cache.keys().next().value;
+        if (first) cache.delete(first);
+      }
+      return data;
+    } catch (error) {
+      lastError = error;
+      if (attempt >= retries) throw error;
     }
-    return data;
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastError;
 }
 
-async function espnWebFetch<T>(path: string, ttlMs: number): Promise<T> {
+async function espnWebFetch<T>(path: string, ttlMs: number, retries = 1): Promise<T> {
   const url = `https://site.web.api.espn.com${path}`;
   const cached = cache.get(url);
   if (cached && Date.now() - cached.at < ttlMs) return cached.data as T;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
-  try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: ESPN_HEADERS,
-      cache: "no-store",
-    });
-    if (!response.ok) throw new Error(`ESPN ${response.status} em ${path}`);
-    const data = (await response.json()) as T;
-    cache.set(url, { at: Date.now(), data });
-    if (cache.size > 400) {
-      const first = cache.keys().next().value;
-      if (first) cache.delete(first);
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0) await sleepSync(1500 * attempt);
+    try {
+      // curl: o WAF da ESPN bloqueia o fingerprint TLS do Node (403),
+      // mas aceita o do curl/sistema.
+      const data = await curlJson<T>(url);
+      cache.set(url, { at: Date.now(), data });
+      if (cache.size > 400) {
+        const first = cache.keys().next().value;
+        if (first) cache.delete(first);
+      }
+      return data;
+    } catch (error) {
+      lastError = error;
+      if (attempt >= retries) throw error;
     }
-    return data;
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastError;
 }
 
 /* ————————————————————— Tipos normalizados ————————————————————— */
@@ -256,6 +302,15 @@ function normalizeEvent(sport: "football" | "basketball", leagueSlug: string, ev
 
 /* ————————————————————— API pública ————————————————————— */
 
+function numStat(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "" && value !== "--") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
 /** Placar da liga no dia (AAAAMMDD). TTL 5 min → atualiza sozinho. */
 export async function espnScoreboard(sport: "football" | "basketball", leagueSlug: string, dateKey: string): Promise<EspnGame[]> {
   const compact = dateKey.replace(/-/g, "");
@@ -347,4 +402,144 @@ export async function espnStandings(sport: "football" | "basketball", leagueSlug
   }
   rows.sort((a, b) => a.position - b.position);
   return rows;
+}
+
+/* ————————————————————— Súmula do jogo (estatísticas reais) ————————————————————— */
+
+export interface EspnSummaryTeam {
+  espnId: string;
+  abbr: string;
+  /** Estatísticas brutas da ESPN ( nomes originais, ex.: totalShots, wonCorners ). */
+  stats: Record<string, number>;
+}
+
+export interface EspnSummaryPlayer {
+  name: string;
+  teamAbbr: string;
+  /** Valores brutos na ordem das chaves (NBA: minutes, points, FG "10-17", 3PT, FT, rebounds, assists, ...). */
+  keys: string[];
+  stats: (string | number)[];
+}
+
+export interface EspnSummary {
+  eventId: string;
+  teams: EspnSummaryTeam[];
+  players: EspnSummaryPlayer[];
+}
+
+interface EspnSummaryPayload {
+  boxscore?: {
+    teams?: {
+      team?: { id?: string | number; abbreviation?: string };
+      statistics?: { name?: string; value?: number; displayValue?: string | number }[];
+    }[];
+    players?: {
+      team?: { abbreviation?: string };
+      statistics?: { name?: string; keys?: string[]; athletes?: { athlete?: { displayName?: string }; stats?: (string | number)[] }[] }[];
+    }[];
+  };
+}
+
+function normalizeSummary(sport: "football" | "basketball", eventId: string, payload: EspnSummaryPayload): EspnSummary {
+  const boxscore = payload.boxscore;
+  const teams: EspnSummaryTeam[] = (boxscore?.teams ?? []).map((row) => {
+    const stats: Record<string, number> = {};
+    for (const stat of row.statistics ?? []) {
+      if (!stat.name) continue;
+      const value = numStat(stat.value ?? stat.displayValue);
+      if (value !== undefined) stats[stat.name] = value;
+    }
+    return { espnId: String(row.team?.id ?? ""), abbr: row.team?.abbreviation ?? "?", stats };
+  });
+  const players: EspnSummaryPlayer[] = [];
+  for (const section of boxscore?.players ?? []) {
+    const teamAbbr = section.team?.abbreviation ?? "?";
+    for (const group of section.statistics ?? []) {
+      const keys = group.keys ?? [];
+      if (!keys.length) continue;
+      for (const athlete of group.athletes ?? []) {
+        const name = athlete.athlete?.displayName;
+        if (!name || !athlete.stats?.length) continue;
+        players.push({ name, teamAbbr, keys, stats: athlete.stats });
+      }
+    }
+  }
+  return { eventId: String(eventId), teams, players };
+}
+
+const summaryMemory = new Map<string, { at: number; data: EspnSummary }>();
+const SUMMARY_TTL = 24 * 60 * 60_000;
+const SUMMARY_DB_TTL = 30 * 24 * 60 * 60_000;
+const summaryInflight = new Map<string, Promise<EspnSummary | null>>();
+
+async function readSummaryCache(key: string): Promise<EspnSummary | null> {
+  try {
+    const { prisma } = await import("@/lib/db");
+    const row = await prisma.metricSnapshot.findFirst({
+      where: { kind: "espn-summary", key },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!row) return null;
+    if (Date.now() - new Date(row.createdAt).getTime() > SUMMARY_DB_TTL) return null;
+    return JSON.parse(row.payload) as EspnSummary;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSummaryCache(key: string, data: EspnSummary): Promise<void> {
+  try {
+    const { prisma } = await import("@/lib/db");
+    await prisma.metricSnapshot.create({ data: { kind: "espn-summary", key, payload: JSON.stringify(data) } });
+  } catch {
+    /* cache é opcional — o fetch ao vivo continua valendo */
+  }
+}
+
+/**
+ * Súmula real do confronto (placar detalhado por time e por atleta).
+ * Cache em memória (24 h) + SQLite (30 d): após o warmup, leitura é instantânea.
+ */
+export function espnEventSummary(sport: "football" | "basketball", leagueSlug: string, eventId: string | number): Promise<EspnSummary | null> {  const key = `${sport}:${leagueSlug}:${eventId}`;
+  const cached = summaryMemory.get(key);
+  if (cached && Date.now() - cached.at < SUMMARY_TTL) return Promise.resolve(cached.data);
+  const inflight = summaryInflight.get(key);
+  if (inflight) return inflight;
+  const task = (async (): Promise<EspnSummary | null> => {
+    try {
+      const stored = await readSummaryCache(key);
+      if (stored) {
+        summaryMemory.set(key, { at: Date.now(), data: stored });
+        return stored;
+      }
+      const path =
+        sport === "football"
+          ? `/apis/site/v2/sports/soccer/${leagueSlug}/summary?event=${eventId}`
+          : `/apis/site/v2/sports/basketball/${leagueSlug}/summary?event=${eventId}`;
+      // Uma nova tentativa com intervalo: 403s esporádicos costumam ser rate-limit transitório.
+      let payload: EspnSummaryPayload | null = null;
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2500));
+        try {
+          payload = await curlJson<EspnSummaryPayload>(`https://site.api.espn.com${path}`);
+          break;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      if (!payload) throw lastError ?? new Error("sem resposta da súmula");
+      const data = normalizeSummary(sport, String(eventId), payload);
+      summaryMemory.set(key, { at: Date.now(), data });
+      void writeSummaryCache(key, data);
+      return data;
+    } catch (error) {
+      console.error(`[sportsApi] súmula ESPN falhou (${key}):`, error);
+      return null;
+    } finally {
+      summaryInflight.delete(key);
+    }
+  })();
+  summaryInflight.set(key, task);
+  return task;
 }

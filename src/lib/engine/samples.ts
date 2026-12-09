@@ -10,6 +10,7 @@ import type {
 import { NBA_TEAM_MAP, NBA_TEAMS, getNbaTeam, playerBase } from "../data/nba";
 import { TEAM_MAP } from "../data/football-teams";
 import { sampleOpponentCrest } from "../fixture-teams";
+import { lookupGamePlayer, lookupGameValue, foldAthleteName } from "./real-stats";
 import { gaussian, poisson, round } from "./rng";
 import { spAtHour } from "../time";
 
@@ -203,18 +204,24 @@ export function footballSamples(
       : (rival?.crest ?? opponent.crest);
     const home = real ? real.home : (game?.home ?? rand() > 0.42);
     const mean = footballMean(team, rival ?? opponent, metric, home);
+    const date = real?.date ?? game?.date ?? new Date(now.getTime() - (i + 1) * DAY).toISOString();
     // Gols reais quando o histórico traz placar verdadeiro.
     const realGoals = real?.scoreFor !== undefined && real?.scoreAgainst !== undefined;
-    const value =
+    let value =
       realGoals && metric === "goalsFor"
         ? real.scoreFor!
         : realGoals && metric === "goalsAgainst"
           ? real.scoreAgainst!
           : simulate(mean, rand, ["goalsFor", "goalsAgainst", "yellowCards", "yellowCardsProvoked"].includes(metric) ? 0.62 : 0.34);
+    // Estatística real da súmula (chutes, alvo, escanteios, faltas, cartões, defesas, desarmes).
+    if (metric !== "goalsFor" && metric !== "goalsAgainst") {
+      const primed = lookupGameValue(team.id, date, metric);
+      if (primed !== undefined) value = primed;
+    }
     const goalsFor = metric === "goalsFor" ? value : realGoals ? real.scoreFor! : Math.max(0, Math.round(1 + gaussian(rand) * 0.9));
     const goalsAgainst = metric === "goalsAgainst" ? value : realGoals ? real.scoreAgainst! : Math.max(0, Math.round(0.9 + gaussian(rand) * 0.8));
     samples.push({
-      date: real?.date ?? game?.date ?? new Date(now.getTime() - (i + 1) * DAY).toISOString(),
+      date,
       opponentId,
       opponentName,
       opponentAbbr,
@@ -319,16 +326,31 @@ export function nbaGameLogs(
     const home = real ? real.home : (game?.home ?? rand() > 0.45);
     const paceFactor = (team.pace + gameOpponent.pace) / 2 / 99;
     const defenseFactor = 1 + (gameOpponent.defense - 112) / 100 * 0.42;
-    const pts = Math.max(0, Math.round(base.pts * defenseFactor * paceFactor * (home ? 1.025 : 0.985) + gaussian(rand) * base.pts * 0.23));
-    const reb = Math.max(0, Math.round(base.reb * (home ? 1.03 : 0.98) + gaussian(rand) * Math.max(1.4, base.reb * 0.27)));
-    const ast = Math.max(0, Math.round(base.ast * (home ? 1.03 : 0.98) + gaussian(rand) * Math.max(1.2, base.ast * 0.32)));
-    const tpa = Math.max(1, Math.round(base.tpa + gaussian(rand) * Math.max(1.2, base.tpa * 0.3)));
-    const tpm = Math.min(tpa, Math.max(0, poisson(base.tpm, rand)));
-    const tpm2 = Math.max(0, Math.round((pts - tpm * 3) / 2));
-    const tov = Math.max(0, Math.round(base.tov + gaussian(rand) * 1.25));
+    const date = real?.date ?? game?.date ?? new Date(now.getTime() - (i + 1) * DAY).toISOString();
+    let pts = Math.max(0, Math.round(base.pts * defenseFactor * paceFactor * (home ? 1.025 : 0.985) + gaussian(rand) * base.pts * 0.23));
+    let reb = Math.max(0, Math.round(base.reb * (home ? 1.03 : 0.98) + gaussian(rand) * Math.max(1.4, base.reb * 0.27)));
+    let ast = Math.max(0, Math.round(base.ast * (home ? 1.03 : 0.98) + gaussian(rand) * Math.max(1.2, base.ast * 0.32)));
+    let tpa = Math.max(1, Math.round(base.tpa + gaussian(rand) * Math.max(1.2, base.tpa * 0.3)));
+    let tpm = Math.min(tpa, Math.max(0, poisson(base.tpm, rand)));
+    let tpm2 = Math.max(0, Math.round((pts - tpm * 3) / 2));
+    let tov = Math.max(0, Math.round(base.tov + gaussian(rand) * 1.25));
+    let min = Math.max(12, Math.round(base.min + gaussian(rand) * 4));
+    // Linha real da súmula (pontos, rebotes, assistências, bolas de 3, turnovers, minutos).
+    const prow = lookupGamePlayer(team.id, date, foldAthleteName(player.name));
+    if (prow) {
+      if (prow.pts !== undefined) pts = prow.pts;
+      if (prow.reb !== undefined) reb = prow.reb;
+      if (prow.ast !== undefined) ast = prow.ast;
+      if (prow.tpa !== undefined) tpa = prow.tpa;
+      if (prow.tpm !== undefined) tpm = prow.tpm;
+      if (prow.tpm2 !== undefined) tpm2 = prow.tpm2;
+      else if (prow.tpm !== undefined) tpm2 = Math.max(0, Math.round((pts - tpm * 3) / 2));
+      if (prow.tov !== undefined) tov = prow.tov;
+      if (prow.min !== undefined) min = prow.min;
+    }
 
     logs.push({
-      date: real?.date ?? game?.date ?? new Date(now.getTime() - (i + 1) * DAY).toISOString(),
+      date,
       opponentId: gameOpponent.id,
       opponentName: real ? real.opponentName : gameOpponent.shortName,
       opponentAbbr: gameOpponent.abbr,
@@ -343,7 +365,7 @@ export function nbaGameLogs(
       tpa,
       tpm2,
       tov,
-      min: Math.max(12, Math.round(base.min + gaussian(rand) * 4)),
+      min,
     });
   }
   return logs;
@@ -423,13 +445,19 @@ export function nbaTeamSamples(
     const defense = metric === "teamPts" ? gameOpponent.defense : metric === "teamReb" ? 44.5 : 26.5;
     const delta = metric === "teamPts" ? (defense - 112) * 0.9 : metric === "teamReb" ? (defense - 112) * 0.22 : (defense - 112) * 0.2;
     const home = real ? real.home : (game?.home ?? rand() > 0.45);
+    const date = real?.date ?? game?.date ?? new Date(now.getTime() - (i + 1) * DAY).toISOString();
     // Pontos reais do time quando o placar verdadeiro existe.
-    const value =
+    let value =
       real?.scoreFor !== undefined && metric === "teamPts"
         ? real.scoreFor
         : Math.max(0, round(base + delta + (home ? 1.4 : -1.1) + gaussian(rand) * sd, 1));
+    // Rebotes/assistências reais somados da súmula.
+    if (metric === "teamReb" || metric === "teamAst") {
+      const primed = lookupGameValue(team.id, date, metric);
+      if (primed !== undefined) value = primed;
+    }
     return {
-      date: real?.date ?? game?.date ?? new Date(now.getTime() - (i + 1) * DAY).toISOString(),
+      date,
       opponentId: gameOpponent.id,
       opponentName: real ? real.opponentName : gameOpponent.shortName,
       opponentAbbr: gameOpponent.abbr,

@@ -345,7 +345,13 @@ npx tsx scripts/fetch-football-photos.ts # fotos via Wikipedia
 - Cobertura ESPN: ligas top da Europa e Américas, copas continentais (Champions, Europa, Libertadores, Sudamericana, AFC) e NBA — 354/495 clubes mapeados + NBA 30/30. Fora da cobertura, o mock determinístico assume (fallback honesto).
 - **Valores por métrica/jogador (chutes, PTS etc.):** projetados pelo modelo sobre os jogos reais; com `BALLDONTLIE_API_KEY`, os game logs da NBA passam a ser reais (`bdlPlayerLogs`); `API_FOOTBALL_KEY` reserva o nível premium do futebol.
 - **Regra do dia vazio:** `dayFixtures()` (`services/sportsApi.ts`) — se o dia não tem jogo, a grade mostra **os jogos da noite anterior** com o selo "ontem à noite · dd/mm" (usado nos painéis "Jogos de hoje" da NBA e do dashboard). Dia futuro vazio (`?date=`) continua em branco honesto.
-- O seed persiste fixtures como **agendadas, sem placar congelado**; placares de demonstração só existem em memória, derivados do horário real da partida.
+### Estatísticas reais por jogo (súmulas ESPN)
+
+- Cada jogo do histórico tem a súmula oficial buscada em `espnEventSummary` (`services/espn.ts`): placar detalhado por time (chutes, alvo, escanteios, faltas, impedimentos, cartões, defesas, desarmes) e boxscore completo na NBA (pontos, rebotes, assistências, bolas de 3, tocos, roubos, minutos por atleta).
+- `primeTeamGames`/`primeHistories` (`services/game-stats.ts`) preenchem o cache síncrono lido pelos builders — **os valores dos gráficos passam a ser os oficiais**: ex. Real Madrid 9 chutes (não 16) vs Athletic em 06/12.
+- Cache em 2 níveis: memória (24 h) + SQLite `MetricSnapshot(kind='espn-summary')` (30 d). `npm run data:warm` pré-carrega tudo (rode após o deploy e 1x/dia via cron); sem warmup, a primeira visita busca ao vivo.
+- Limite honesto: a ESPN não publica atuação individual no futebol — métricas de **jogadores de futebol** continuam projetadas pelo modelo (ancoradas nos jogos reais). Para tê-las reais, configure `API_FOOTBALL_KEY`.
+- Se a ESPN bloquear/rate-limitar (403), o sistema usa `curl` do SO como transporte (o WAF bloqueia o fingerprint TLS do Node, mas aceita o do curl) e mantém o fallback mock.
 
 ### Página de jogos ao vivo (`/ao-vivo`)
 

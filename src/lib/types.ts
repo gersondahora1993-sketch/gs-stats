@@ -211,6 +211,9 @@ export interface RealGame {
   home: boolean;
   scoreFor?: number;
   scoreAgainst?: number;
+  /** Identificação ESPN do confronto (para buscar o detalhamento real). */
+  espnEventId?: string;
+  espnSlug?: string;
 }
 
 export interface StatSample {
