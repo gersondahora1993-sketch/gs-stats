@@ -42,7 +42,7 @@ import {
   getStandings,
 } from "@/lib/engine";
 import { buildFootballPlayerCard } from "@/lib/engine/players";
-import { spAddDays, spDateKey, spTodayKey } from "@/lib/time";
+import { spAddDays, spDateKey, spDateLabel, spTodayKey } from "@/lib/time";
 import {
   ESPN_LEAGUES,
   espnLeagueOf,
@@ -407,8 +407,19 @@ function toFixture(game: EspnGame, localLeagueId: string, sport: Sport): Fixture
   };
 }
 
+/** Siglas ESPN → sigla local (a ESPN usa abreviações próprias em alguns times). */
+const NBA_ABBR_ALIASES: Record<string, string> = {
+  NY: "NYK",
+  GS: "GSW",
+  NO: "NOP",
+  SA: "SAS",
+  WSH: "WAS",
+  UTAH: "UTA",
+};
+
 function nbaLocalId(abbr: string): string | undefined {
-  const team = NBA_TEAMS.find((t) => t.abbr.toUpperCase() === abbr.toUpperCase());
+  const normalized = (NBA_ABBR_ALIASES[abbr.toUpperCase()] ?? abbr).toUpperCase();
+  const team = NBA_TEAMS.find((t) => t.abbr.toUpperCase() === normalized);
   return team?.id;
 }
 
@@ -430,15 +441,15 @@ async function realFixtures(params: { sport?: Sport; date?: string; leagueId?: s
     entries.map(async ({ localId, sport, slug }) => {
       try {
         const games = await espnScoreboard(sport, slug, dateKey);
-        const nowRef = params.date ? refNoon(params.date) : now;
+        // Liga coberta pela ESPN com resposta válida: vale o dado real,
+        // MESMO quando vazio (dia sem jogos = grade em branco, honesto).
+        // O mock só entra se a ESPN falhar (catch abaixo).
+        covered.add(localId);
         for (const game of games) {
           const fixture = toFixture(game, localId, sport);
-          // Coerência com o relógio local: a ESPN já informa o estado real.
-          void nowRef;
           real.push(fixture);
           fixtureStore.set(fixture.id, fixture);
         }
-        if (games.length > 0) covered.add(localId);
       } catch (error) {
         console.error(`[sportsApi] ESPN falhou (${slug}/${dateKey}), mock assume:`, error);
       }
@@ -536,12 +547,16 @@ function toRealGames(games: EspnGame[], espnTeamId: string, count: number): Real
 const nbaEspnIdCache = new Map<string, string>();
 
 async function nbaEspnId(abbr: string): Promise<string | undefined> {
-  const cached = nbaEspnIdCache.get(abbr.toUpperCase());
+  // O cache usa siglas ESPN; converte a sigla local antes de consultar.
+  const reverse: Record<string, string> = {};
+  for (const [espn, local] of Object.entries(NBA_ABBR_ALIASES)) reverse[local] = espn;
+  const espnAbbr = (reverse[abbr.toUpperCase()] ?? abbr).toUpperCase();
+  const cached = nbaEspnIdCache.get(espnAbbr);
   if (cached) return cached;
   try {
     const rows = await espnStandings("basketball", "nba");
     for (const row of rows) nbaEspnIdCache.set(row.abbr.toUpperCase(), row.espnId);
-    return nbaEspnIdCache.get(abbr.toUpperCase());
+    return nbaEspnIdCache.get(espnAbbr);
   } catch {
     return undefined;
   }
@@ -993,6 +1008,36 @@ export async function realLive(): Promise<LiveSnapshot> {
   }
 }
 
+export interface DayFixtures {
+  fixtures: Fixture[];
+  /** "hoje" = grade do dia; "ontem" = fallback (jogos da noite anterior). */
+  day: "hoje" | "ontem";
+  dateKey: string;
+  /** dd/mm da data exibida. */
+  dateLabel: string;
+}
+
+/**
+ * Grade do dia; se vazia, volta para os jogos da noite anterior.
+ * Regra do layout "jogos do dia": dia sem jogo nunca fica em branco
+ * quando houve jogos na véspera — mostra os placares da noite anterior.
+ */
+export async function dayFixtures(params: { sport?: Sport; leagueId?: string; now?: Date } = {}): Promise<DayFixtures> {
+  const now = params.now ?? new Date();
+  const today = await sportsApi.fixtures({ sport: params.sport, leagueId: params.leagueId, now });
+  if (today.length > 0) {
+    return { fixtures: today, day: "hoje", dateKey: spDateKey(now), dateLabel: spDateLabel(now) };
+  }
+  const yesterday = spAddDays(now, -1);
+  const last = await sportsApi.fixtures({ sport: params.sport, leagueId: params.leagueId, now: yesterday });
+  return {
+    fixtures: last,
+    day: "ontem",
+    dateKey: spDateKey(yesterday),
+    dateLabel: spDateLabel(yesterday),
+  };
+}
+
 export const sportsApi = {
   providers: providersStatus,
 
@@ -1057,6 +1102,7 @@ export const sportsApi = {
   realStandings,
   realHistories,
   realTeamHistory,
+  dayFixtures,
   upgradeCards,
 
   /** Metadados exibidos no rodapé do dashboard. */

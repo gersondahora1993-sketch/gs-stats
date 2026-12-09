@@ -55,9 +55,11 @@ export default async function DashboardPage() {
     sportsApi.recentResults("basketball", 5).catch(() => ({ football: [], nba: [], real: false })),
   ]);
   const demo = isDemoMode();
-  const nbaToday = fixtures
-    .filter((fixture) => fixture.sport === "basketball")
+  // NBA do dia; sem jogo hoje, mostra os da noite anterior.
+  const nbaDay = await sportsApi.dayFixtures({ sport: "basketball" }).catch(() => null);
+  const nbaToday = (nbaDay?.fixtures ?? [])
     .sort((a, b) => new Date(a.kickoff).getTime() - new Date(b.kickoff).getTime());
+  const nbaDayLabel = nbaDay?.day === "ontem" ? `Ontem à noite · ${nbaDay.dateLabel}` : undefined;
 
   return (
     <div className="space-y-5">
@@ -179,7 +181,7 @@ export default async function DashboardPage() {
             </section>
 
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-              <NbaTodayPanel fixtures={nbaToday} />
+              <NbaTodayPanel fixtures={nbaToday} dayLabel={nbaDayLabel} />
               <aside className="space-y-4">
                 <RadarPanel cards={radarN} title="Radar NBA" eyebrow="Maiores scores do dia" href="/nba" accent />
               </aside>
@@ -256,7 +258,7 @@ function RadarPanel({
   );
 }
 
-function NbaTodayPanel({ fixtures }: { fixtures: Fixture[] }) {
+function NbaTodayPanel({ fixtures, dayLabel }: { fixtures: Fixture[]; dayLabel?: string }) {
   return (
     <div className="panel overflow-hidden">
       <div className="flex items-center justify-between border-b border-white/[0.06] px-3 py-2.5 sm:px-4">
@@ -265,7 +267,7 @@ function NbaTodayPanel({ fixtures }: { fixtures: Fixture[] }) {
             <CalendarDays size={14} />
           </span>
           <div>
-            <h3 className="font-display text-[15px] font-bold leading-none text-white">Jogos da NBA hoje</h3>
+            <h3 className="font-display text-[15px] font-bold leading-none text-white">{dayLabel ? `NBA ${dayLabel.toLowerCase()}` : "Jogos da NBA hoje"}</h3>
             <p className="mt-0.5 text-[9px] text-faint">Horários de São Paulo · atualização automática</p>
           </div>
         </div>
@@ -274,7 +276,7 @@ function NbaTodayPanel({ fixtures }: { fixtures: Fixture[] }) {
         </Link>
       </div>
       {fixtures.length === 0 ? (
-        <div className="px-4 py-8 text-center text-[11.5px] text-faint">Sem jogos da NBA hoje.</div>
+        <div className="px-4 py-8 text-center text-[11.5px] text-faint">Sem jogos da NBA hoje e ontem.</div>
       ) : (
         <div className="divide-y divide-white/[0.04]">
           {fixtures.map((fixture) => {

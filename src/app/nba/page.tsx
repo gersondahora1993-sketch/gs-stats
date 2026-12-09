@@ -22,7 +22,10 @@ export const metadata = {
 
 export default async function NbaPage() {
   // Grade, tabela e resultados reais (ESPN) — atualizam sozinhos.
-  const fixtures = await sportsApi.fixtures({ sport: "basketball" }).catch(() => []);
+  // Sem jogo hoje, a grade mostra os da noite anterior.
+  const day = await sportsApi.dayFixtures({ sport: "basketball" }).catch(() => null);
+  const fixtures = day?.fixtures ?? [];
+  const dayLabel = day?.day === "ontem" ? `Jogos de ontem à noite · ${day.dateLabel}` : "Jogos de hoje";
   const { nba: standings } = await sportsApi.realStandings("nba").catch(() => ({ football: [], nba: [] }));
   const { nba: recentNba, real: realResults } = await sportsApi.recentResults("basketball", 5).catch(() => ({ football: [], nba: [], real: false }));
   const demo = isDemoMode();
@@ -72,10 +75,13 @@ export default async function NbaPage() {
 
       <div className="panel flex flex-wrap items-center gap-2 px-3 py-2.5">
         <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-faint">
-          <Clock3 size={11} /> Jogos de hoje
+          <Clock3 size={11} /> {dayLabel}
         </span>
-        <div className="flex flex-1 flex-wrap items-center gap-1.5">
-          {fixtures.slice(0, 8).map((fixture) => {
+        {fixtures.length === 0 ? (
+          <span className="flex-1 py-1 text-center text-[11px] text-faint">Nenhum jogo da NBA hoje e ontem — a grade volta sozinha no próximo dia com jogos.</span>
+        ) : (
+          <div className="flex flex-1 flex-wrap items-center gap-1.5">
+            {fixtures.slice(0, 8).map((fixture) => {
             const home = NBA_TEAMS.find((team) => team.id === fixture.homeId);
             const away = NBA_TEAMS.find((team) => team.id === fixture.awayId);
             if (!home || !away) return null;
@@ -93,9 +99,10 @@ export default async function NbaPage() {
               </Link>
             );
           })}
-        </div>
+          </div>
+        )}
         <span className="inline-flex items-center gap-1 text-[9.5px] text-faint">
-          <Layers size={10} /> {fixtures.length} partidas
+          <Layers size={10} /> {fixtures.length} {fixtures.length === 1 ? "partida" : "partidas"}
         </span>
       </div>
 

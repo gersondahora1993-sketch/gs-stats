@@ -344,6 +344,7 @@ npx tsx scripts/fetch-football-photos.ts # fotos via Wikipedia
 - **Jogos, placares, tabelas, ao vivo e histórico: 100% reais via ESPN (sem chave)** — `src/services/espn.ts` busca placar do dia, classificação e os últimos jogos de cada time, com cache TTL (placar 5 min, tabela 1 h, histórico 6 h): tudo atualiza sozinho, todo dia.
 - Cobertura ESPN: ligas top da Europa e Américas, copas continentais (Champions, Europa, Libertadores, Sudamericana, AFC) e NBA — 354/495 clubes mapeados + NBA 30/30. Fora da cobertura, o mock determinístico assume (fallback honesto).
 - **Valores por métrica/jogador (chutes, PTS etc.):** projetados pelo modelo sobre os jogos reais; com `BALLDONTLIE_API_KEY`, os game logs da NBA passam a ser reais (`bdlPlayerLogs`); `API_FOOTBALL_KEY` reserva o nível premium do futebol.
+- **Regra do dia vazio:** `dayFixtures()` (`services/sportsApi.ts`) — se o dia não tem jogo, a grade mostra **os jogos da noite anterior** com o selo "ontem à noite · dd/mm" (usado nos painéis "Jogos de hoje" da NBA e do dashboard). Dia futuro vazio (`?date=`) continua em branco honesto.
 - O seed persiste fixtures como **agendadas, sem placar congelado**; placares de demonstração só existem em memória, derivados do horário real da partida.
 
 ### Página de jogos ao vivo (`/ao-vivo`)
