@@ -483,7 +483,7 @@ export async function realTeamHistory(localTeamId: string, count = 20): Promise<
       const espnId = await nbaEspnId(team.abbr);
       if (!espnId) return null;
       const games = await espnTeamSchedule("basketball", "nba", espnId);
-      return toRealGames(games, String(espnId), count).filter((game) => game.scoreFor !== undefined);
+      return toRealGames(games, String(espnId), count, "basketball").filter((game) => game.scoreFor !== undefined);
     }
     const team = TEAM_MAP.get(localTeamId);
     const ref = team ? espnLeagueOf(team.leagueId) : undefined;
@@ -521,14 +521,14 @@ export async function realTeamHistory(localTeamId: string, count = 20): Promise<
     // Dedupe por evento (o mesmo jogo não se repete entre calendários).
     const seen = new Set<string>();
     const merged = all.filter((game) => (seen.has(game.eventId) ? false : (seen.add(game.eventId), true)));
-    return toRealGames(merged, espnId, count).filter((game) => game.scoreFor !== undefined);
+    return toRealGames(merged, espnId, count, "football").filter((game) => game.scoreFor !== undefined);
   } catch (error) {
     warnOnce(`hist:${localTeamId}`, `[sportsApi] histórico real falhou (${localTeamId})`, error);
     return null;
   }
 }
 
-function toRealGames(games: EspnGame[], espnTeamId: string, count: number): RealGame[] {
+function toRealGames(games: EspnGame[], espnTeamId: string, count: number, sport: "football" | "basketball"): RealGame[] {
   const past = games
     .filter((game) => game.state === "post")
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
@@ -540,7 +540,9 @@ function toRealGames(games: EspnGame[], espnTeamId: string, count: number): Real
     const scoreAgainst = isHome ? game.away.score : game.home.score;
     return {
       date: game.date,
-      opponentId: localIdForEspnTeam(opp.espnId),
+      // IDs ESPN de futebol e NBA podem colidir numericamente. Nunca use o
+      // mapa de futebol para adversário NBA (isso causava o 500 de jogadores).
+      opponentId: sport === "basketball" ? nbaLocalId(opp.abbr) : localIdForEspnTeam(opp.espnId),
       opponentName: opp.name,
       opponentAbbr: opp.abbr,
       opponentLogo: opp.logo || undefined,

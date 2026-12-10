@@ -16,7 +16,12 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const profile = getPlayerProfile(decodeURIComponent(id), 1);
+  let profile: ReturnType<typeof getPlayerProfile> = null;
+  try {
+    profile = getPlayerProfile(decodeURIComponent(id), 1);
+  } catch (error) {
+    console.error(`[jogador] metadata falhou para ${id}:`, error);
+  }
   if (!profile) return { title: "Jogador não encontrado" };
   return {
     title: `${profile.name} — análises`,
@@ -35,7 +40,12 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   ]);
   // Súmulas reais dos últimos jogos do time.
   if (roster && games?.length) await primeHistories(new Map([[roster.teamId, games]])).catch(() => undefined);
-  const profile = getPlayerProfile(pid, 6, { fixtures: teamFixtures, games: games ?? undefined });
+  let profile: ReturnType<typeof getPlayerProfile> = null;
+  try {
+    profile = getPlayerProfile(pid, 6, { fixtures: teamFixtures, games: games ?? undefined });
+  } catch (error) {
+    console.error(`[jogador] perfil falhou para ${pid}:`, error);
+  }
   if (!profile) notFound();
 
   const baseCards = profile.cards;
